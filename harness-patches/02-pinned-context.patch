@@ -1,0 +1,67 @@
+--- a/packages/coding-agent/src/session/session-context.ts
++++ b/packages/coding-agent/src/session/session-context.ts
+@@ -33,7 +33,41 @@
+ const LEGACY_SNAPCOMPACT_FRAME_COUNT_GUARD = 16;
+ const LEGACY_SNAPCOMPACT_ARCHIVE_TEXT_GUARD = 250_000;
+ const LEGACY_SNAPCOMPACT_TRUNCATED_CHARS_GUARD = 1_000_000;
++const PINNED_CONTEXT_ENTRY_TYPE = "pinned_context";
++const PINNED_CONTEXT_MAX_BYTES = 16_384;
+ const SUPERSEDED_COMPACTION_SUMMARY = "[Superseded compaction summary elided after a newer compaction]";
++
++function collectPinnedContextBlocks(path: readonly SessionEntry[]): { text: string; timestamp: string } | null {
++	const slots = new Map<string, string>();
++	let latestTimestamp = "";
++	for (const entry of path) {
++		if (entry.type === "reset_boundary") {
++			slots.clear();
++			continue;
++		}
++		if (entry.type !== "custom" || entry.customType !== PINNED_CONTEXT_ENTRY_TYPE) continue;
++		if (!isRecord(entry.data) || entry.data.version !== 1 || typeof entry.data.slot !== "string") continue;
++		const slot = entry.data.slot.trim();
++		if (!slot) continue;
++		if (entry.data.text === null) {
++			slots.delete(slot);
++		} else if (typeof entry.data.text === "string" && entry.data.text.trim().length > 0) {
++			slots.set(slot, entry.data.text);
++			latestTimestamp = entry.timestamp;
++		}
++	}
++	if (slots.size === 0) return null;
++	const orderedKeys = Array.from(slots.keys()).sort();
++	let rendered = orderedKeys.map(k => `<pinned-context slot="${k}">
++${slots.get(k)!}
++</pinned-context>`).join("
++
++");
++	if (Buffer.byteLength(rendered, "utf8") > PINNED_CONTEXT_MAX_BYTES) {
++		rendered = Buffer.from(rendered, "utf8").subarray(0, PINNED_CONTEXT_MAX_BYTES).toString("utf8");
++	}
++	return { text: rendered, timestamp: latestTimestamp };
++}
+ const SUPERSEDED_COMPACTION_SHORT_SUMMARY = "Superseded compaction elided";
+ 
+ function isRolloverRequestEntry(entry: SessionEntry): boolean {
+@@ -666,6 +700,22 @@
+ 				);
+ 			}
+ 		}
++
++		const pinned = collectPinnedContextBlocks(path);
++		if (pinned) {
++			const head = messages[0];
++			let insertAt = 0;
++			if (head?.role === "compactionSummary" && head.providerPayload?.type === "anthropicCompaction") {
++				insertAt = 1;
++				if (messages[insertAt]?.role === "assistant") insertAt++;
++				while (messages[insertAt]?.role === "toolResult") insertAt++;
++			}
++			messages.splice(
++				insertAt,
++				0,
++				createCustomMessage(PINNED_CONTEXT_ENTRY_TYPE, pinned.text, false, undefined, pinned.timestamp),
++			);
++		}
+ 	}
+ 
+ 	// Strip dangling tool_use blocks — a tool_use with no matching tool_result on the

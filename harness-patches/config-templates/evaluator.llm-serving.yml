@@ -1,0 +1,27 @@
+# Generic Multi-SLO LLM Serving Evaluator Manifest (Geometric Mean)
+# Matches DuoDiscover's multi-objective serving formulation (arXiv:2610.17184v1, Section 3.2).
+version: 1
+name: llm-serving-multi-slo
+mode: geomean
+objectives:
+  - name: p99_decode_ms
+    direction: lower
+    weight: 1
+  - name: ttft_ms
+    direction: lower
+    weight: 1
+  - name: gpu_power_w
+    direction: lower
+    weight: 1
+  - name: throughput_tok_s
+    direction: higher
+    weight: 1
+correctnessCommand: "python3 -m pytest tests/serving/ -q"
+benchmarkCommand: "python3 benchmarks/serving_sweep.py --emit-metrics"
+hiddenOracle:
+  # Verify byte-identical greedy decode outputs on held-out prompts
+  command: "python3 /etc/duo-eval/greedy_check.py"
+  expectedSha256: "0000000000000000000000000000000000000000000000000000000000000000"
+  timeoutSeconds: 300
+evalConcurrency: 1
+timeoutSeconds: 5400

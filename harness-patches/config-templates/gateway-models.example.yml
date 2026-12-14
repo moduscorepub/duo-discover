@@ -1,0 +1,21 @@
+# Example enterprise LLM gateway `models.yml` enabling 1-hour / 24-hour prompt cache TTLs.
+#
+# By default, coding-harness disables `supportsLongCacheRetention` whenever a provider
+# uses a custom `baseUrl` (i.e., an internal gateway). After verifying 1-hour cache support
+# via `probeAnthropicGateway1hCache()`, add the `compat` block below so workers paused
+# during multi-minute true evaluations avoid cold-cache rewrite storms.
+providers:
+  anthropic:
+    baseUrl: https://llm-gateway.example.com
+    apiKey: GATEWAY_ANTHROPIC_API_KEY
+    headers:
+      X-Client-Name: coding-harness
+    compat:
+      supportsLongCacheRetention: true
+  openai:
+    baseUrl: https://llm-gateway.example.com/openai/v1
+    apiKey: GATEWAY_OPENAI_API_KEY
+    headers:
+      X-Client-Name: coding-harness
+    compat:
+      supportsLongPromptCacheRetention: true

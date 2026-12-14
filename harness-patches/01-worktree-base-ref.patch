@@ -1,0 +1,68 @@
+--- a/packages/coding-agent/src/task/worktree.ts
++++ b/packages/coding-agent/src/task/worktree.ts
+@@ -551,11 +551,19 @@
+ 	return `${TASK_ISOLATION_DIR_PREFIX}${digest}`;
+ }
+ 
++export interface EnsureIsolationOptions {
++	preferred?: IsoBackendKind;
++	/** Optional commit SHA or ref materialized inside the detached CoW sandbox (for frontier transfer/combine). */
++	baseRef?: string;
++}
++
+ export async function ensureIsolation(
+ 	baseCwd: string,
+ 	id: string,
+-	preferred?: IsoBackendKind,
++	preferredOrOpts?: IsoBackendKind | EnsureIsolationOptions,
+ ): Promise<IsolationHandle> {
++	const preferred = typeof preferredOrOpts === "string" ? preferredOrOpts : preferredOrOpts?.preferred;
++	const baseRef = typeof preferredOrOpts === "object" && preferredOrOpts !== null ? preferredOrOpts.baseRef : undefined;
+ 	const repoRoot = await getRepoRoot(baseCwd);
+ 	const sourceCommonDir = vcs.requireGit(repoRoot).info().commonDir;
+ 	const baseDir = getWorktreeDir(getTaskIsolationSegment(repoRoot, id));
+@@ -583,6 +591,11 @@
+ 			// parallel task branches. Detaching gives each isolation a private,
+ 			// frozen repo that still borrows the source object DB via alternates.
+ 			await vcs.detachGitDir(mergedDir, sourceCommonDir);
++			if (baseRef) {
++				const isolatedRepo = vcs.requireGit(mergedDir);
++				await isolatedRepo.reset("hard", baseRef);
++				await isolatedRepo.clean({});
++			}
+ 			return {
+ 				mergedDir,
+ 				backend: candidate,
+--- a/packages/coding-agent/src/task/isolation-runner.ts
++++ b/packages/coding-agent/src/task/isolation-runner.ts
+@@ -208,6 +208,13 @@
+ 	buildFailureResult: (err: unknown) => SingleResult;
+ 	/** Observe the real child result before post-run isolation work. */
+ 	onSubprocessResult?: (result: SingleResult) => void;
++	/** Optional commit SHA or ref to seed this isolated sandbox from (instead of live repoRoot HEAD). */
++	baseRef?: string;
++	/** Invoked once the CoW sandbox and baseline are live so callers can snapshot mid-run. */
++	onHandleReady?: (live: {
++		handle: IsolationHandle;
++		baseline: WorktreeBaseline;
++	}) => void;
+ }
+ 
+ /**
+@@ -450,11 +457,15 @@
+ 		return releasePromise;
+ 	};
+ 	try {
+-		handle = await ensureIsolation(opts.context.repoRoot, opts.agentId, opts.preferredBackend);
++		handle = await ensureIsolation(opts.context.repoRoot, opts.agentId, {
++			preferred: opts.preferredBackend,
++			baseRef: opts.baseRef,
++		});
+ 		const isolationDir = handle.mergedDir;
+ 		const isolationBackend = handle.backend;
+ 		const baseline = await captureIsolationBaseline(isolationDir, opts.context.repoRoot);
+ 		taskBaseline = baseline;
++		opts.onHandleReady?.({ handle, baseline });
+ 		const result = await runSubprocess({
+ 			...opts.baseOptions,
+ 			worktree: isolationDir,

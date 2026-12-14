@@ -1,0 +1,23 @@
+# Generic Python Quantitative / Backtesting / ML Evaluator Manifest
+# Mount read-only inside the OS-isolated True-Evaluation Server container/UID.
+version: 1
+name: python-quant-ml-suite
+mode: scalar
+objectives:
+  - name: wall_seconds
+    direction: lower
+    weight: 1
+# Canonical correctness test suite (non-zero exit => bottom / rejected)
+correctnessCommand: "python3 -m pytest tests/ -q"
+# Benchmark must print `METRIC wall_seconds=<float>` or a JSON object `{"wall_seconds": <float>}`
+benchmarkCommand: "python3 benchmarks/run_suite.py --emit-metrics"
+# Held-out determinism / hidden-seed oracle (stored strictly inside eval container)
+hiddenOracle:
+  command: "python3 /etc/duo-eval/hidden_oracle.py"
+  expectedSha256: "0000000000000000000000000000000000000000000000000000000000000000"
+  timeoutSeconds: 600
+evalConcurrency: 1
+timeoutSeconds: 1800
+env:
+  PYTHONHASHSEED: "0"
+  OMP_NUM_THREADS: "1"
